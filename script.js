@@ -13,6 +13,45 @@
 
     const $ = (id) => document.getElementById(id);
 
+    // As 8 cores prontas (as mesmas de antes). cor = tom forte (barra), cor2 = tom claro (topo e letras).
+    const CORES = [
+        { cor: '#454c60', cor2: '#a8a394' }, { cor: '#7148ad', cor2: '#b094dc' }, { cor: '#4d4fd8', cor2: '#9698f0' }, { cor: '#5e6340', cor2: '#a8ab78' },
+        { cor: '#8c4085', cor2: '#d394cb' }, { cor: '#2d58ad', cor2: '#8fbde6' }, { cor: '#7a4f28', cor2: '#d3a667' }, { cor: '#8e4c5a', cor2: '#d795a5' },
+    ];
+
+    function hexParaHsl(hex) {
+        const n = parseInt(hex.slice(1), 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+        const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
+        let h = 0, sat = 0;
+        if (d) {
+            sat = d / (1 - Math.abs(2 * l - 1));
+            h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+            h *= 60;
+            if (h < 0) h += 360;
+        }
+        return [h, sat * 100, l * 100];
+    }
+
+    // Cor livre: o tom claro fica sempre legível nas letras sobre a lista preta e no título preto do topo.
+    function corLivre(hex) {
+        const [h, sat, l] = hexParaHsl(hex);
+        const claro = Math.min(82, Math.max(62, l));
+        return { cor: `hsl(${h.toFixed(0)} ${Math.min(sat, 70).toFixed(0)}% ${Math.min(45, claro - 22).toFixed(0)}%)`, cor2: `hsl(${h.toFixed(0)} ${Math.min(sat, 75).toFixed(0)}% ${claro.toFixed(0)}%)` };
+    }
+
+    function coresDoTopico(topicoId) {
+        const t = typeof topicoId === 'object' ? topicoId : estado.topicos.find((x) => x.id === topicoId);
+        if (!t) return CORES[0];
+        if (typeof t.cor === 'string' && /^#[0-9a-f]{6}$/i.test(t.cor)) return corLivre(t.cor);
+        if (Number.isInteger(t.cor) && CORES[t.cor]) return CORES[t.cor];
+        return CORES[t.id % 8]; // Categorias antigas, sem cor escolhida, ficam como sempre foram.
+    }
+
+    function estiloCor(topicoId) {
+        const c = coresDoTopico(topicoId);
+        return `--cor: ${c.cor}; --cor2: ${c.cor2};`;
+    }
+
     function estadoPadrao() {
         return { topicos: [], itens: [], proximoTopicoId: 1, proximoItemId: 1 };
     }
@@ -237,8 +276,10 @@
         }
 
         const extra = animar && animar.id === item.id ? ` ${animar.classe}` : '';
-        const cor = noCalendario ? ` cor-${item.topico_id % 8}` : '';
-        return el('li', { class: `item${item.concluido ? ' feito' : ''}${extra}${cor}` }, [marcar, corpo, porData, excluir]);
+        const cor = '';
+        const propsLinha = { class: `item${item.concluido ? ' feito' : ''}${extra}${cor}` };
+        if (noCalendario) propsLinha.style = estiloCor(item.topico_id);
+        return el('li', propsLinha, [marcar, corpo, porData, excluir]);
     }
 
     function textoContagem(topicoId) {
@@ -301,7 +342,7 @@
             campo.focus(); // O campo fica pronto para o próximo item.
         });
 
-        return el('section', { class: `cartao cor-${topico.id % 8}`, 'data-topico': topico.id, style: `--ordem: ${estado.topicos.indexOf(topico)}` }, [
+        return el('section', { class: 'cartao', 'data-topico': topico.id, style: `--ordem: ${estado.topicos.indexOf(topico)}; ${estiloCor(topico)}` }, [
             el('div', { class: 'cartao-topo' }, [
                 el('div', { class: 'cartao-titulo' }, [el('h2', { text: topico.nome }), el('p', { class: 'contagem' })]),
                 editar,
@@ -380,7 +421,7 @@
             if (iso === hoje) classes.push('hoje');
             if (iso === calDia) classes.push('escolhido');
             const pontos = el('span', { class: 'cal-pontos' });
-            doDia.slice(0, 4).forEach((i) => pontos.appendChild(el('i', { class: `cor-${i.topico_id % 8}${i.concluido ? ' feito' : ''}` })));
+            doDia.slice(0, 4).forEach((i) => pontos.appendChild(el('i', { class: i.concluido ? 'feito' : '', style: estiloCor(i.topico_id) })));
             if (doDia.length > 4) pontos.appendChild(el('b', { text: `+${doDia.length - 4}` }));
             const qtd = doDia.length ? `, ${doDia.length} ${doDia.length === 1 ? 'coisa' : 'coisas'}` : '';
             const botao = el('button', { type: 'button', class: classes.join(' '), 'aria-label': `${textoDiaLongo(iso)}${qtd}`, 'aria-pressed': String(iso === calDia) }, [
@@ -414,7 +455,7 @@
         if (calCategoria !== null) select.value = String(calCategoria);
         $('cal-adicionar').hidden = !estado.topicos.length;
         $('cal-sem-categoria').hidden = !!estado.topicos.length;
-        $('cal-adicionar').className = `adicionar cor-${(calCategoria || 0) % 8}`;
+        $('cal-adicionar').setAttribute('style', calCategoria !== null ? estiloCor(calCategoria) : '');
     }
 
     function mudarMes(n) {
@@ -433,7 +474,7 @@
     });
     $('cal-categoria').addEventListener('change', (e) => {
         calCategoria = Number(e.target.value);
-        $('cal-adicionar').className = `adicionar cor-${calCategoria % 8}`;
+        $('cal-adicionar').setAttribute('style', estiloCor(calCategoria));
     });
     $('cal-adicionar').addEventListener('submit', (e) => {
         e.preventDefault();
@@ -469,8 +510,32 @@
         b.classList.remove('armado');
     }
 
+    let corEscolhida = 0;
+
+    function desenharCores() {
+        const caixa = $('cores');
+        caixa.innerHTML = '';
+        CORES.forEach((c, n) => {
+            const b = el('button', { type: 'button', class: 'cor-opcao', role: 'radio', 'aria-checked': String(corEscolhida === n), 'aria-label': `Cor ${n + 1}`, style: `--cor2: ${c.cor2}` });
+            b.addEventListener('click', () => { corEscolhida = n; desenharCores(); });
+            caixa.appendChild(b);
+        });
+        const livre = typeof corEscolhida === 'string';
+        const outra = el('label', { class: `cor-opcao cor-livre${livre ? ' tem-cor' : ''}`, role: 'radio', 'aria-checked': String(livre), title: 'Escolher outra cor', style: livre ? `--cor2: ${corLivre(corEscolhida).cor2}` : '' }, [
+            el('span', { class: 'cor-livre-mais', text: '+', 'aria-hidden': 'true' }),
+        ]);
+        const seletor = el('input', { type: 'color', 'aria-label': 'Escolher qualquer cor' });
+        seletor.value = livre ? corEscolhida : '#5ec8a8';
+        seletor.addEventListener('input', () => { corEscolhida = seletor.value; outra.style.setProperty('--cor2', corLivre(seletor.value).cor2); outra.classList.add('tem-cor'); caixa.querySelectorAll('[role="radio"]').forEach((r) => r.setAttribute('aria-checked', String(r === outra))); });
+        seletor.addEventListener('change', desenharCores);
+        outra.appendChild(seletor);
+        caixa.appendChild(outra);
+    }
+
     function abrirCategoria(topico) {
         emEdicao = topico || null;
+        corEscolhida = topico ? (topico.cor !== undefined && topico.cor !== null ? topico.cor : topico.id % 8) : estado.proximoTopicoId % 8;
+        desenharCores();
         desarmarExclusao();
         $('dlg-categoria-titulo').textContent = topico ? 'Editar categoria' : 'Nova categoria';
         $('input-nome-topico').value = topico ? topico.nome : '';
@@ -489,8 +554,8 @@
         e.preventDefault();
         const nome = $('input-nome-topico').value.trim();
         if (!nome) { erroCategoria('Dê um nome para a categoria.'); return; }
-        if (emEdicao) emEdicao.nome = nome;
-        else estado.topicos.push({ id: estado.proximoTopicoId++, nome, data_inicio: hojeISO(), data_limite: null });
+        if (emEdicao) { emEdicao.nome = nome; emEdicao.cor = corEscolhida; }
+        else estado.topicos.push({ id: estado.proximoTopicoId++, nome, cor: corEscolhida, data_inicio: hojeISO(), data_limite: null });
         salvarEstado();
         $('dlg-categoria').close();
         renderizar();
