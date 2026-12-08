@@ -8,6 +8,7 @@
         check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>',
         mais: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.500" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18.500" cy="12" r="2"/></svg>',
         x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+        calendario: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>',
     };
 
     const $ = (id) => document.getElementById(id);
@@ -43,9 +44,41 @@
         }
     }
 
-    function hojeISO() {
-        const d = new Date();
+    function isoDe(d) {
         return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function hojeISO() {
+        return isoDe(new Date());
+    }
+
+    function dataDe(iso) {
+        const [a, m, d] = iso.split('-').map(Number);
+        return new Date(a, m - 1, d);
+    }
+
+    function somarDias(iso, n) {
+        const d = dataDe(iso);
+        d.setDate(d.getDate() + n);
+        return isoDe(d);
+    }
+
+    const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+
+    // A data é só para organizar: nunca aparece como atrasada.
+    function textoData(iso) {
+        const hoje = hojeISO();
+        if (iso === hoje) return 'Hoje';
+        if (iso === somarDias(hoje, 1)) return 'Amanhã';
+        if (iso === somarDias(hoje, -1)) return 'Ontem';
+        const d = dataDe(iso);
+        const ano = d.getFullYear() !== new Date().getFullYear() ? ` ${d.getFullYear()}` : '';
+        return `${d.getDate()} ${MESES[d.getMonth()]}${ano}`;
+    }
+
+    function textoDiaLongo(iso) {
+        const t = dataDe(iso).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+        return t.charAt(0).toUpperCase() + t.slice(1);
     }
 
     let timerAviso = null;
@@ -82,11 +115,38 @@
             .sort((a, b) => (a.concluido - b.concluido) || (b.id - a.id));
     }
 
-    function criarItem(topicoId, titulo) {
-        estado.itens.push({ id: estado.proximoItemId++, topico_id: topicoId, titulo, concluido: 0, criado_em: hojeISO() });
-        animar = { id: estado.proximoItemId - 1, classe: 'entrando' };
+    function criarItem(topicoId, titulo, data) {
+        const item = { id: estado.proximoItemId++, topico_id: topicoId, titulo, concluido: 0, criado_em: hojeISO() };
+        if (data) item.data = data;
+        estado.itens.push(item);
+        animar = { id: item.id, classe: 'entrando' };
         salvarEstado();
         atualizarCartao(topicoId);
+        redesenharCalendario();
+    }
+
+    // Um só seletor de data nativo serve o painel todo; ele abre perto do botão tocado.
+    let aoEscolherData = null;
+    function escolherData(atual, ancora, aoEscolher) {
+        const seletor = $('seletor-data'), r = ancora.getBoundingClientRect();
+        aoEscolherData = aoEscolher;
+        seletor.value = atual || '';
+        seletor.style.left = `${Math.round(r.left)}px`;
+        seletor.style.top = `${Math.round(r.bottom)}px`;
+        try { seletor.showPicker(); } catch (e) { seletor.focus(); seletor.click(); }
+    }
+    $('seletor-data').addEventListener('change', () => {
+        if (aoEscolherData) aoEscolherData($('seletor-data').value || null);
+    });
+
+    function mudarData(item, ancora) {
+        escolherData(item.data, ancora, (nova) => {
+            if (!nova || nova === item.data) return; // A data só sai junto com o item, quando ele é excluído.
+            item.data = nova;
+            salvarEstado();
+            atualizarCartao(item.topico_id);
+            redesenharCalendario();
+        });
     }
 
     function alternarItem(item) {
@@ -100,6 +160,7 @@
         }
         if (item.concluido) avisar(`Concluído: ${item.titulo}`, true);
         else { copiaDesfazer = null; $('aviso').hidden = true; }
+        redesenharCalendario();
     }
 
     function apagarItem(item) {
@@ -108,6 +169,7 @@
         salvarEstado();
         sairDaLista(item);
         avisar(`Excluído: ${item.titulo}`, true);
+        redesenharCalendario();
     }
 
     function el(tag, props, filhos) {
@@ -127,7 +189,7 @@
         area.style.height = `${area.scrollHeight}px`;
     }
 
-    function linhaItem(item) {
+    function linhaItem(item, noCalendario) {
         const marcar = el('button', {
             type: 'button',
             class: 'marcar',
@@ -137,7 +199,7 @@
         }, [el('span', { html: ICONE.check })]);
         marcar.addEventListener('click', () => alternarItem(item));
 
-        const texto = el('textarea', { id: `item-${item.id}`, class: 'item-texto', rows: '1', 'aria-label': 'Texto do item' });
+        const texto = el('textarea', { id: `${noCalendario ? 'cal-' : ''}item-${item.id}`, class: 'item-texto', rows: '1', 'aria-label': 'Texto do item' });
         texto.value = item.titulo;
         texto.addEventListener('input', () => ajustarAltura(texto));
         texto.addEventListener('keydown', (e) => {
@@ -156,8 +218,27 @@
         const excluir = el('button', { type: 'button', class: 'btn-icone', 'aria-label': `Excluir ${item.titulo}`, html: ICONE.x });
         excluir.addEventListener('click', () => apagarItem(item));
 
+        const corpo = el('div', { class: 'item-corpo' }, [texto]);
+        let porData = null;
+        if (noCalendario) {
+            const topico = estado.topicos.find((t) => t.id === item.topico_id);
+            corpo.appendChild(el('span', { class: 'item-categoria', text: topico ? topico.nome : '' }));
+            porData = el('button', { type: 'button', class: 'btn-icone btn-data', 'aria-label': `Mudar a data de ${item.titulo}`, html: ICONE.calendario });
+            porData.addEventListener('click', () => mudarData(item, porData));
+        } else if (item.data) {
+            const etiqueta = el('button', { type: 'button', class: 'item-data', 'aria-label': `Data: ${textoDiaLongo(item.data)}. Toque para mudar` }, [
+                el('span', { html: ICONE.calendario }), el('span', { text: textoData(item.data) }),
+            ]);
+            etiqueta.addEventListener('click', () => mudarData(item, etiqueta));
+            corpo.appendChild(etiqueta);
+        } else {
+            porData = el('button', { type: 'button', class: 'btn-icone btn-data', 'aria-label': `Pôr uma data em ${item.titulo}`, html: ICONE.calendario });
+            porData.addEventListener('click', () => mudarData(item, porData));
+        }
+
         const extra = animar && animar.id === item.id ? ` ${animar.classe}` : '';
-        return el('li', { class: `item${item.concluido ? ' feito' : ''}${extra}` }, [marcar, texto, excluir]);
+        const cor = noCalendario ? ` cor-${item.topico_id % 8}` : '';
+        return el('li', { class: `item${item.concluido ? ' feito' : ''}${extra}${cor}` }, [marcar, corpo, porData, excluir]);
     }
 
     function textoContagem(topicoId) {
@@ -198,11 +279,24 @@
         editar.addEventListener('click', () => abrirCategoria(topico));
 
         const campo = el('input', { type: 'text', id: `novo-${topico.id}`, placeholder: 'Adicionar item', 'aria-label': `Adicionar item em ${topico.nome}`, autocomplete: 'off' });
-        const form = el('form', { class: 'adicionar' }, [el('button', { type: 'submit', 'aria-label': 'Adicionar' }, [el('span', { text: '+' })]), campo]);
+        let dataNova = null;
+        const botaoData = el('button', { type: 'button', class: 'adicionar-data' });
+        const mostrarDataNova = () => {
+            botaoData.innerHTML = ICONE.calendario + (dataNova ? `<span>${textoData(dataNova)}</span>` : '');
+            botaoData.classList.toggle('com-data', !!dataNova);
+            botaoData.setAttribute('aria-label', dataNova ? `Data do novo item: ${textoDiaLongo(dataNova)}. Toque para mudar` : 'Pôr uma data no novo item');
+        };
+        mostrarDataNova();
+        botaoData.addEventListener('click', () => escolherData(dataNova, botaoData, (nova) => { dataNova = nova; mostrarDataNova(); campo.focus(); }));
+        const form = el('form', { class: 'adicionar' }, [el('button', { type: 'submit', 'aria-label': 'Adicionar' }, [el('span', { text: '+' })]), campo, botaoData]);
         form.addEventListener('submit', (e) => {
             e.preventDefault();
             const titulo = campo.value.trim();
-            if (titulo) criarItem(topico.id, titulo);
+            if (titulo) {
+                criarItem(topico.id, titulo, dataNova);
+                dataNova = null;
+                mostrarDataNova();
+            }
             campo.value = '';
             campo.focus(); // O campo fica pronto para o próximo item.
         });
@@ -227,7 +321,143 @@
         });
         atualizarResumo();
         $('btn-toggle-concluidos').setAttribute('aria-checked', String(mostrarConcluidos));
+        redesenharCalendario();
     }
+
+    // ---------- Calendário ----------
+    let vendoCalendario = false;
+    let calMes = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+    let calDia = hojeISO();
+    let calCategoria = null;
+
+    function redesenharCalendario() {
+        if (vendoCalendario) desenharCalendario();
+    }
+
+    function mostrarAba(calendario) {
+        if (organizando) sairOrganizar();
+        vendoCalendario = calendario;
+        $('aba-listas').setAttribute('aria-selected', String(!calendario));
+        $('aba-calendario').setAttribute('aria-selected', String(calendario));
+        $('abas').classList.toggle('no-calendario', calendario);
+        $('grid-topicos').hidden = calendario;
+        $('calendario').hidden = !calendario;
+        $('btn-toggle-concluidos').hidden = calendario;
+        if (calendario) {
+            desenharCalendario();
+            $('calendario').classList.remove('abrindo');
+            void $('calendario').offsetWidth;
+            $('calendario').classList.add('abrindo');
+        } else renderizar();
+        window.scrollTo({ top: 0 });
+    }
+
+    function itensComData() {
+        const porDia = new Map();
+        estado.itens.forEach((i) => {
+            if (!i.data) return;
+            if (!porDia.has(i.data)) porDia.set(i.data, []);
+            porDia.get(i.data).push(i);
+        });
+        porDia.forEach((lista) => lista.sort((a, b) => (a.concluido - b.concluido) || (a.id - b.id)));
+        return porDia;
+    }
+
+    function desenharCalendario() {
+        const ano = calMes.getFullYear(), mes = calMes.getMonth();
+        const nomeMes = calMes.toLocaleDateString('pt-BR', { month: 'long' });
+        $('cal-mes').textContent = `${nomeMes.charAt(0).toUpperCase()}${nomeMes.slice(1)} ${ano}`;
+
+        const porDia = itensComData(), hoje = hojeISO();
+        const recuo = new Date(ano, mes, 1).getDay(), diasNoMes = new Date(ano, mes + 1, 0).getDate();
+        const semanas = Math.ceil((recuo + diasNoMes) / 7);
+        const grade = $('cal-dias');
+        grade.innerHTML = '';
+        for (let n = 0; n < semanas * 7; n++) {
+            const d = new Date(ano, mes, 1 - recuo + n), iso = isoDe(d), doDia = porDia.get(iso) || [];
+            const classes = ['cal-dia'];
+            if (d.getMonth() !== mes) classes.push('fora');
+            if (iso === hoje) classes.push('hoje');
+            if (iso === calDia) classes.push('escolhido');
+            const pontos = el('span', { class: 'cal-pontos' });
+            doDia.slice(0, 4).forEach((i) => pontos.appendChild(el('i', { class: `cor-${i.topico_id % 8}${i.concluido ? ' feito' : ''}` })));
+            if (doDia.length > 4) pontos.appendChild(el('b', { text: `+${doDia.length - 4}` }));
+            const qtd = doDia.length ? `, ${doDia.length} ${doDia.length === 1 ? 'coisa' : 'coisas'}` : '';
+            const botao = el('button', { type: 'button', class: classes.join(' '), 'aria-label': `${textoDiaLongo(iso)}${qtd}`, 'aria-pressed': String(iso === calDia) }, [
+                el('span', { class: 'cal-numero', text: String(d.getDate()) }), pontos,
+            ]);
+            botao.addEventListener('click', () => {
+                calDia = iso;
+                if (d.getMonth() !== mes) calMes = new Date(d.getFullYear(), d.getMonth(), 1);
+                desenharCalendario();
+                if (celular.matches) $('cal-painel-dia').scrollIntoView({ behavior: movimentoReduzido.matches ? 'auto' : 'smooth', block: 'nearest' });
+            });
+            grade.appendChild(botao);
+        }
+
+        const doMes = [...porDia.entries()].filter(([iso]) => iso.startsWith(`${ano}-${String(mes + 1).padStart(2, '0')}`));
+        const total = doMes.reduce((s, [, l]) => s + l.length, 0);
+        $('cal-resumo').textContent = total ? `${total} ${total === 1 ? 'coisa marcada' : 'coisas marcadas'} neste mês` : 'Nada marcado neste mês';
+
+        $('cal-dia-titulo').textContent = calDia === hoje ? `Hoje, ${textoDiaLongo(calDia).replace(/^[^,]+, /, '')}` : textoDiaLongo(calDia);
+        const lista = $('cal-dia-lista'), doDia = porDia.get(calDia) || [];
+        lista.innerHTML = '';
+        if (doDia.length) doDia.forEach((item) => lista.appendChild(linhaItem(item, true)));
+        else lista.appendChild(el('li', { class: 'vazio', text: 'Nada marcado para este dia.' }));
+        lista.querySelectorAll('.item-texto').forEach(ajustarAltura);
+        animar = null;
+
+        const select = $('cal-categoria');
+        select.innerHTML = '';
+        estado.topicos.forEach((t) => select.appendChild(el('option', { value: String(t.id), text: t.nome })));
+        if (!estado.topicos.some((t) => t.id === calCategoria)) calCategoria = estado.topicos.length ? estado.topicos[0].id : null;
+        if (calCategoria !== null) select.value = String(calCategoria);
+        $('cal-adicionar').hidden = !estado.topicos.length;
+        $('cal-sem-categoria').hidden = !!estado.topicos.length;
+        $('cal-adicionar').className = `adicionar cor-${(calCategoria || 0) % 8}`;
+    }
+
+    function mudarMes(n) {
+        calMes = new Date(calMes.getFullYear(), calMes.getMonth() + n, 1);
+        desenharCalendario();
+    }
+
+    $('aba-listas').addEventListener('click', () => { if (vendoCalendario) mostrarAba(false); });
+    $('aba-calendario').addEventListener('click', () => { if (!vendoCalendario) mostrarAba(true); });
+    $('cal-anterior').addEventListener('click', () => mudarMes(-1));
+    $('cal-proximo').addEventListener('click', () => mudarMes(1));
+    $('cal-hoje').addEventListener('click', () => {
+        calDia = hojeISO();
+        calMes = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+        desenharCalendario();
+    });
+    $('cal-categoria').addEventListener('change', (e) => {
+        calCategoria = Number(e.target.value);
+        $('cal-adicionar').className = `adicionar cor-${calCategoria % 8}`;
+    });
+    $('cal-adicionar').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const campo = $('cal-novo'), titulo = campo.value.trim();
+        if (titulo && calCategoria !== null) {
+            animar = null;
+            criarItem(calCategoria, titulo, calDia);
+        }
+        campo.value = '';
+        campo.focus();
+    });
+
+    // No celular, deslizar o mês para o lado troca de mês.
+    let deslize = null;
+    $('cal-dias').addEventListener('touchstart', (e) => {
+        const t = e.touches[0];
+        deslize = e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null;
+    }, { passive: true });
+    $('cal-dias').addEventListener('touchend', (e) => {
+        if (!deslize) return;
+        const t = e.changedTouches[0], dx = t.clientX - deslize.x, dy = t.clientY - deslize.y;
+        deslize = null;
+        if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) mudarMes(dx < 0 ? 1 : -1);
+    }, { passive: true });
 
     let emEdicao = null;
     let excluirArmado = false;
@@ -562,8 +792,41 @@
         requestAnimationFrame((agora) => { ultimo = agora; quadro(agora); });
     }
 
+    // ---------- Lembretes: véspera e o próprio dia ----------
+    // Avisam ao abrir o app. "Estou ciente" grava no item a data já avisada (ciente = véspera,
+    // ciente_dia = no dia), então o aviso não volta, mas aparece de novo se a data do item mudar.
+    let lembrete = null;
+    function proximoLembrete() {
+        const hoje = hojeISO(), amanha = somarDias(hoje, 1);
+        const abertos = (dia, campo) => estado.itens.filter((i) => i.data === dia && !i.concluido && i[campo] !== dia);
+        const deHoje = abertos(hoje, 'ciente_dia');
+        if (deHoje.length) return { itens: deHoje, dia: hoje, campo: 'ciente_dia', titulo: deHoje.length === 1 ? `${deHoje[0].titulo} é hoje` : `Há ${deHoje.length} coisas para hoje` };
+        const deAmanha = abertos(amanha, 'ciente');
+        if (deAmanha.length) return { itens: deAmanha, dia: amanha, campo: 'ciente', titulo: deAmanha.length === 1 ? `${deAmanha[0].titulo} amanhã` : `Há ${deAmanha.length} coisas para amanhã` };
+        return null;
+    }
+    function verLembretes() {
+        if (document.querySelector('dialog[open]')) return;
+        lembrete = proximoLembrete();
+        if (!lembrete) return;
+        $('dlg-lembrete-titulo').textContent = lembrete.titulo;
+        $('dlg-lembrete-dia').textContent = textoDiaLongo(lembrete.dia);
+        $('dlg-lembrete').showModal();
+    }
+    function ciente() {
+        if (lembrete) lembrete.itens.forEach((i) => { i[lembrete.campo] = lembrete.dia; });
+        lembrete = null;
+        salvarEstado();
+        if ($('dlg-lembrete').open) $('dlg-lembrete').close();
+        setTimeout(verLembretes, 400); // Se houver coisas hoje e amanhã, o segundo aviso vem logo depois.
+    }
+    $('btn-ciente').addEventListener('click', ciente);
+    $('dlg-lembrete').addEventListener('cancel', (e) => e.preventDefault()); // Só fecha pelo "Estou ciente".
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) verLembretes(); });
+
     renderizar();
     iniciarFundo();
+    setTimeout(verLembretes, 700);
     $('grid-topicos').classList.add('abrindo');
     setTimeout(() => $('grid-topicos').classList.remove('abrindo'), 1500);
 })();

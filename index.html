@@ -32,7 +32,42 @@
             </div>
         </header>
 
+        <nav id="abas" class="abas" role="tablist" aria-label="Modo de ver">
+            <button type="button" id="aba-listas" role="tab" aria-selected="true" aria-controls="grid-topicos">Listas</button>
+            <button type="button" id="aba-calendario" role="tab" aria-selected="false" aria-controls="calendario">Calendário</button>
+        </nav>
+
         <main id="grid-topicos" class="categorias"></main>
+
+        <section id="calendario" class="calendario" aria-label="Calendário" hidden>
+            <div class="cal-mes-bloco">
+                <div class="cal-topo">
+                    <button type="button" id="cal-anterior" class="btn-icone" aria-label="Mês anterior"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button>
+                    <div class="cal-titulo">
+                        <h2 id="cal-mes" aria-live="polite"></h2>
+                        <p id="cal-resumo" class="contagem"></p>
+                    </div>
+                    <button type="button" id="cal-proximo" class="btn-icone" aria-label="Próximo mês"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button>
+                </div>
+                <div class="cal-grade">
+                    <div class="cal-semana" aria-hidden="true"><span>D</span><span>S</span><span>T</span><span>Q</span><span>Q</span><span>S</span><span>S</span></div>
+                    <div id="cal-dias" class="cal-dias"></div>
+                    <button type="button" id="cal-hoje" class="btn-texto">Ir para hoje</button>
+                </div>
+            </div>
+            <div id="cal-painel-dia" class="cal-dia-bloco">
+                <h2 id="cal-dia-titulo"></h2>
+                <div class="caixa cal-caixa">
+                    <ul id="cal-dia-lista" class="lista"></ul>
+                    <form id="cal-adicionar" class="adicionar">
+                        <button type="submit" aria-label="Adicionar neste dia"><span>+</span></button>
+                        <input type="text" id="cal-novo" placeholder="Adicionar neste dia" aria-label="Adicionar neste dia" autocomplete="off">
+                        <select id="cal-categoria" aria-label="Categoria do novo item"></select>
+                    </form>
+                    <p id="cal-sem-categoria" class="vazio" hidden>Crie uma categoria para adicionar coisas aqui.</p>
+                </div>
+            </div>
+        </section>
 
         <footer id="rodape" class="rodape">
             <p>Suas tarefas ficam só neste navegador. Exporte um backup de vez em quando.</p>
@@ -77,6 +112,17 @@
         <span>Arraste para mudar a ordem</span>
         <button type="button" id="btn-fim-organizar" class="btn btn-primario">Concluir</button>
     </div>
+
+    <dialog id="dlg-lembrete" class="janela lembrete" aria-labelledby="dlg-lembrete-titulo">
+        <div class="lembrete-icone" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="3.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></div>
+        <h2 id="dlg-lembrete-titulo">Amanhã</h2>
+        <p id="dlg-lembrete-dia" class="janela-texto"></p>
+        <div class="janela-acoes uma">
+            <button type="button" id="btn-ciente" class="btn btn-primario">Estou ciente</button>
+        </div>
+    </dialog>
+
+    <input type="date" id="seletor-data" class="seletor-data" tabindex="-1" aria-hidden="true">
 
     <div id="aviso" class="aviso" role="status" hidden>
         <span id="aviso-texto"></span>
