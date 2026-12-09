@@ -224,9 +224,22 @@
     }
 
     function ajustarAltura(area) {
+        if (!area.isConnected || !area.clientWidth) return; // escondido: mede quando aparecer
         area.style.height = 'auto';
         area.style.height = `${area.scrollHeight}px`;
     }
+
+    // Remede o texto sempre que a largura dele muda (aba que volta a aparecer, cartão que muda de tamanho, giro do celular)
+    const larguras = new WeakMap();
+    const observarLargura = 'ResizeObserver' in window ? new ResizeObserver((entradas) => {
+        entradas.forEach(({ target }) => {
+            const largura = target.clientWidth;
+            if (largura && larguras.get(target) !== largura) {
+                larguras.set(target, largura);
+                ajustarAltura(target);
+            }
+        });
+    }) : null;
 
     function linhaItem(item, noCalendario) {
         const marcar = el('button', {
@@ -241,6 +254,7 @@
         const texto = el('textarea', { id: `${noCalendario ? 'cal-' : ''}item-${item.id}`, class: 'item-texto', rows: '1', 'aria-label': 'Texto do item' });
         texto.value = item.titulo;
         texto.addEventListener('input', () => ajustarAltura(texto));
+        if (observarLargura) observarLargura.observe(texto);
         texto.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') { e.preventDefault(); texto.blur(); }
         });

@@ -296,7 +296,7 @@ input::placeholder { color: var(--suave); opacity: 1; }
 
 /* ---------- Data nos itens ---------- */
 .item-corpo { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
-.item-corpo .item-texto { width: 100%; }
+.item-corpo .item-texto { flex: none; width: 100%; } /* na coluna, flex: 1 travava a altura em uma linha */
 .item-data {
     display: inline-flex; align-items: center; gap: 5px;
     margin: -8px 0 9px; padding: 3px 9px 3px 7px;
