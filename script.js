@@ -8,6 +8,8 @@
         check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>',
         mais: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.500" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18.500" cy="12" r="2"/></svg>',
         x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+        sino: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>',
+        repete: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a7 7 0 0 1 12.5-4.3L19 9M20 13a7 7 0 0 1-12.5 4.3L5 15"/><path d="M19 4.5V9h-4.5M5 19.5V15h4.5"/></svg>',
         calendario: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>',
     };
 
@@ -53,7 +55,7 @@
     }
 
     function estadoPadrao() {
-        return { topicos: [], itens: [], proximoTopicoId: 1, proximoItemId: 1 };
+        return { topicos: [], itens: [], agenda: [], proximoTopicoId: 1, proximoItemId: 1, proximoAgendaId: 1 };
     }
 
     function ler(chave) {
@@ -381,9 +383,9 @@
 
     // ---------- Calendário ----------
     let vendoCalendario = false;
+    let calModo = 'geral'; // geral: tudo; dia, semana, mes: só o que se repete daquele jeito
     let calMes = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
     let calDia = hojeISO();
-    let calCategoria = null;
 
     function redesenharCalendario() {
         if (vendoCalendario) desenharCalendario();
@@ -418,7 +420,269 @@
         return porDia;
     }
 
+    // ---------- Agenda: coisas para lembrar, de um dia só ou que se repetem ----------
+    // Cada uma é guardada uma vez só, com a regra: repete (nao, dia, semana, mes, ano) e intervalo (a cada N).
+    // Os dias são calculados, e cada jeito de repetir que existir vira um filtro do calendário sozinho.
+    const SEMANA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+    const ORDEM_REPETE = { nao: 0, ano: 1, mes: 2, semana: 3, dia: 4 };
+    const UNIDADE = { dia: ['dia', 'dias'], semana: ['semana', 'semanas'], mes: ['mês', 'meses'], ano: ['ano', 'anos'] };
+    const CORES_FILTRO = ['#8fd8c4', '#8fbde6', '#f0c27b', '#f29bb5', '#c7a7f2', '#a8d98a', '#f2a97c', '#7fd0e0'];
+
+    function agenda() {
+        if (!Array.isArray(estado.agenda)) estado.agenda = [];
+        if (!estado.proximoAgendaId) estado.proximoAgendaId = 1;
+        return estado.agenda;
+    }
+
+    const intervalo = (a) => Math.max(1, a.intervalo || 1);
+    const tipoDe = (a) => (a.repete === 'nao' ? 'nao' : `${a.repete}-${intervalo(a)}`);
+    const diasEntre = (de, ate) => Math.round((dataDe(ate) - dataDe(de)) / 864e5);
+
+    function ocorre(a, iso) {
+        if (iso < a.data) return false;
+        const d = dataDe(iso), ini = dataDe(a.data), n = intervalo(a);
+        const ultimoDoMes = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+        if (a.repete === 'dia') return diasEntre(a.data, iso) % n === 0;
+        if (a.repete === 'semana') {
+            const semanas = Math.floor(diasEntre(somarDias(a.data, -ini.getDay()), iso) / 7); // semanas contadas de domingo a sábado
+            return semanas % n === 0 && (a.dias || []).includes(d.getDay());
+        }
+        if (a.repete === 'mes') {
+            const meses = (d.getFullYear() - ini.getFullYear()) * 12 + d.getMonth() - ini.getMonth();
+            return meses % n === 0 && d.getDate() === Math.min(ini.getDate(), ultimoDoMes); // dia 31 cai no último dia dos meses curtos
+        }
+        if (a.repete === 'ano') {
+            return (d.getFullYear() - ini.getFullYear()) % n === 0 && d.getMonth() === ini.getMonth() && d.getDate() === Math.min(ini.getDate(), ultimoDoMes);
+        }
+        return iso === a.data;
+    }
+
+    function agendaDoDia(iso) {
+        return agenda().filter((a) => ocorre(a, iso)).sort((x, y) => (ORDEM_REPETE[x.repete] - ORDEM_REPETE[y.repete]) || (intervalo(x) - intervalo(y)) || (x.id - y.id));
+    }
+
+    function feitoEm(a, iso) {
+        return (a.feitos || []).includes(iso);
+    }
+
+    // Nome do filtro de cada jeito de repetir.
+    function nomeTipo(tipo) {
+        const [r, num] = tipo.split('-'), n = Number(num);
+        const especiais = { 'dia-1': 'Diário', 'semana-1': 'Semanal', 'semana-2': 'Quinzenal', 'mes-1': 'Mensal', 'mes-2': 'Bimestral', 'mes-3': 'Trimestral', 'mes-6': 'Semestral', 'ano-1': 'Anual' };
+        return especiais[tipo] || `A cada ${n} ${UNIDADE[r][1]}`;
+    }
+
+    function textoDias(dias) {
+        const lista = [...dias].sort((x, y) => ((x + 6) % 7) - ((y + 6) % 7));
+        if (lista.length === 7) return 'Todo dia';
+        if (lista.length === 5 && [1, 2, 3, 4, 5].every((n) => lista.includes(n))) return 'Segunda a sexta';
+        if (lista.length === 2 && lista.includes(0) && lista.includes(6)) return 'Fim de semana';
+        if (lista.length === 1) return `${lista[0] === 0 || lista[0] === 6 ? 'Todo' : 'Toda'} ${SEMANA[lista[0]]}`;
+        return lista.map((n) => SEMANA[n].slice(0, 3)).join(', ');
+    }
+
+    function textoRepete(a) {
+        const n = intervalo(a), ini = dataDe(a.data);
+        if (a.repete === 'dia') return n === 1 ? 'Todo dia' : `A cada ${n} dias`;
+        if (a.repete === 'semana') {
+            const dias = textoDias(a.dias || []);
+            return n === 1 ? dias : `${dias.replace(/^Tod[oa] /, '')} · ${nomeTipo(tipoDe(a)).toLowerCase()}`;
+        }
+        if (a.repete === 'mes') return n === 1 ? `Todo dia ${ini.getDate()}` : `Dia ${ini.getDate()} · ${nomeTipo(tipoDe(a)).toLowerCase()}`;
+        if (a.repete === 'ano') {
+            const quando = `${ini.getDate()} de ${ini.toLocaleDateString('pt-BR', { month: 'long' })}`;
+            return n === 1 ? `Todo ${quando}` : `${quando} · a cada ${n} anos`;
+        }
+        return textoData(a.data);
+    }
+
+    // Tipos que existem agora, na ordem: diário primeiro, depois do mais curto ao mais longo.
+    function tiposExistentes() {
+        const tipos = [...new Set(agenda().filter((a) => a.repete !== 'nao').map(tipoDe))];
+        const dur = (t) => { const [r, n] = t.split('-'); return { dia: 1, semana: 7, mes: 30, ano: 365 }[r] * Number(n); };
+        return tipos.sort((x, y) => dur(x) - dur(y));
+    }
+
+    // Cor de cada filtro: a escolhida (cores_agenda[tipo]) ou uma pronta. Clareada para o texto preto ler bem.
+    function corDoTipo(tipo) {
+        const escolhida = (estado.cores_agenda || {})[tipo];
+        if (escolhida && /^#[0-9a-f]{6}$/i.test(escolhida)) return corLivre(escolhida).cor2;
+        const fixas = { 'dia-1': 0, 'semana-1': 1, 'mes-1': 2, 'ano-1': 3 };
+        if (tipo in fixas) return CORES_FILTRO[fixas[tipo]];
+        let h = 0;
+        for (const c of tipo) h = (h * 31 + c.charCodeAt(0)) % 997;
+        return CORES_FILTRO[4 + (h % 4)];
+    }
+
+    function linhaAgenda(a, iso) {
+        const feito = feitoEm(a, iso);
+        const marcar = el('button', { type: 'button', class: 'marcar', role: 'checkbox', 'aria-checked': String(feito), 'aria-label': `Feito: ${a.titulo}` }, [el('span', { html: ICONE.check })]);
+        marcar.addEventListener('click', () => {
+            const feitos = (a.feitos || []).filter((x) => x !== iso && x >= somarDias(hojeISO(), -62)); // guarda só os últimos dois meses
+            if (!feito) feitos.push(iso);
+            a.feitos = feitos;
+            salvarEstado();
+            animar = { id: `ag-${a.id}`, classe: 'marcando' };
+            desenharCalendario();
+        });
+        const abrir = el('button', { type: 'button', class: 'agenda-corpo', 'aria-label': `Editar ${a.titulo}` }, [
+            el('span', { class: 'agenda-titulo', text: a.titulo }),
+            el('span', { class: 'agenda-quando' }, [
+                el('span', { html: a.repete === 'nao' ? ICONE.calendario : ICONE.repete }), el('span', { text: textoRepete(a) }),
+                a.lembrar ? el('span', { class: 'agenda-sino', html: `${ICONE.sino}<span>avisa</span>` }) : null,
+            ]),
+        ]);
+        abrir.addEventListener('click', () => abrirAgenda(a));
+        const extra = animar && animar.id === `ag-${a.id}` ? ` ${animar.classe}` : '';
+        const props = { class: `item agenda-item${feito ? ' feito' : ''}${extra}` };
+        if (a.repete !== 'nao') props.style = `--cor: ${corDoTipo(tipoDe(a))}; --cor2: ${corDoTipo(tipoDe(a))};`;
+        return el('li', props, [marcar, abrir]);
+    }
+
+    let agEditando = null, agRepete = 'nao', agIntervalo = 1, agDias = [], agLembrar = false, agExcluirArmado = false;
+
+    function desenharFormAgenda() {
+        document.querySelectorAll('#ag-repete [role="radio"]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.repete === agRepete)));
+        const repete = agRepete !== 'nao';
+        $('ag-cada').hidden = !repete;
+        if (repete) {
+            if (document.activeElement !== $('ag-cada-n')) $('ag-cada-n').value = String(agIntervalo); // não atrapalha quem está digitando
+            $('ag-cada-unidade').textContent = UNIDADE[agRepete][agIntervalo === 1 ? 0 : 1];
+            $('ag-menos').disabled = agIntervalo <= 1;
+        }
+        const dias = $('ag-dias');
+        dias.hidden = agRepete !== 'semana';
+        dias.innerHTML = '';
+        [1, 2, 3, 4, 5, 6, 0].forEach((n) => {
+            const b = el('button', { type: 'button', 'aria-pressed': String(agDias.includes(n)), 'aria-label': SEMANA[n], text: SEMANA[n].charAt(0).toUpperCase() });
+            b.addEventListener('click', () => {
+                agDias = agDias.includes(n) ? agDias.filter((x) => x !== n) : [...agDias, n];
+                desenharFormAgenda();
+            });
+            dias.appendChild(b);
+        });
+        const data = $('ag-data').value;
+        $('ag-data-nome').textContent = repete ? 'A partir de' : 'Dia';
+        let explica = '';
+        if (repete && data && !(agRepete === 'semana' && !agDias.length)) {
+            const previa = { repete: agRepete, intervalo: agIntervalo, dias: agDias, data };
+            explica = `${textoRepete(previa).replace(/^./, (c) => c.toUpperCase())}. Vai para o filtro "${nomeTipo(tipoDe(previa))}".`;
+            if (agRepete === 'dia' && agIntervalo === 1) explica += ' Não marca o calendário, porque vale para todo dia.';
+            if ((agRepete === 'mes' || agRepete === 'ano') && dataDe(data).getDate() > 28) explica += ' Nos meses mais curtos, cai no último dia.';
+        } else if (agRepete === 'semana') explica = 'Escolha os dias da semana.';
+        $('ag-explica').textContent = explica;
+        $('ag-explica').hidden = !explica;
+        $('ag-lembrar').setAttribute('aria-checked', String(agLembrar));
+        $('ag-lembrar-explica').textContent = !agLembrar ? 'Só fica marcado no calendário, sem aviso.'
+            : !repete ? 'Avisa na véspera e no dia, quando você abrir o painel.'
+                : 'Avisa em cada dia em que acontecer, quando você abrir o painel.';
+    }
+
+    function abrirAgenda(a, tituloNovo) {
+        agEditando = a || null;
+        const [rFiltro, nFiltro] = calModo === 'geral' ? ['nao', 1] : [calModo.split('-')[0], Number(calModo.split('-')[1])];
+        agRepete = a ? a.repete : rFiltro;
+        agIntervalo = a ? intervalo(a) : nFiltro;
+        $('ag-data').value = a ? a.data : calDia;
+        agDias = a && a.dias ? [...a.dias] : [dataDe($('ag-data').value).getDay()];
+        agLembrar = a ? !!a.lembrar : false;
+        agExcluirArmado = false;
+        $('btn-excluir-agenda').textContent = 'Excluir da agenda';
+        $('btn-excluir-agenda').classList.remove('armado');
+        $('btn-excluir-agenda').hidden = !a;
+        $('dlg-agenda-titulo').textContent = a ? 'Editar' : 'Na agenda';
+        $('ag-titulo').value = a ? a.titulo : (tituloNovo || '');
+        $('erro-agenda').hidden = true;
+        desenharFormAgenda();
+        $('dlg-agenda').showModal();
+        if (!$('ag-titulo').value) $('ag-titulo').focus();
+    }
+
+    function erroAgenda(texto) {
+        $('erro-agenda').textContent = texto;
+        $('erro-agenda').hidden = false;
+    }
+
+    $('ag-repete').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-repete]');
+        if (!b || b.dataset.repete === agRepete) return;
+        agRepete = b.dataset.repete;
+        agIntervalo = 1; // "20 dias" não vira "20 anos" ao trocar o tipo
+        $('ag-cada-n').value = '1';
+        desenharFormAgenda();
+    });
+    $('ag-menos').addEventListener('click', () => { agIntervalo = Math.max(1, agIntervalo - 1); $('ag-cada-n').value = String(agIntervalo); desenharFormAgenda(); });
+    $('ag-mais').addEventListener('click', () => { agIntervalo = Math.min(999, agIntervalo + 1); $('ag-cada-n').value = String(agIntervalo); desenharFormAgenda(); });
+    $('ag-cada-n').addEventListener('input', (e) => {
+        const n = parseInt(e.target.value, 10);
+        if (n >= 1) { agIntervalo = Math.min(999, n); desenharFormAgenda(); }
+    });
+    $('ag-cada-n').addEventListener('blur', (e) => { e.target.value = String(agIntervalo); }); // vazio ou 0 volta para o último número válido
+    $('ag-cada-n').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });
+    $('ag-data').addEventListener('change', desenharFormAgenda);
+    $('ag-lembrar').addEventListener('click', () => { agLembrar = !agLembrar; desenharFormAgenda(); });
+    $('btn-cancelar-agenda').addEventListener('click', () => $('dlg-agenda').close());
+    $('form-agenda').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const titulo = $('ag-titulo').value.replace(/\s+/g, ' ').trim(), data = $('ag-data').value;
+        if (!titulo) { erroAgenda('Escreva o que é.'); return; }
+        if (!data) { erroAgenda('Escolha o dia.'); return; }
+        if (agRepete === 'semana' && !agDias.length) { erroAgenda('Escolha pelo menos um dia da semana.'); return; }
+        const a = agEditando || { id: estado.proximoAgendaId++, criado_em: hojeISO(), feitos: [] };
+        const mudouQuando = agEditando && (a.data !== data || a.repete !== agRepete || intervalo(a) !== agIntervalo);
+        Object.assign(a, { titulo, data, repete: agRepete, lembrar: agLembrar });
+        if (agRepete !== 'nao' && agIntervalo > 1) a.intervalo = agIntervalo; else delete a.intervalo;
+        if (agRepete === 'semana') a.dias = agDias; else delete a.dias;
+        if (mudouQuando) { delete a.ciente; delete a.ciente_dia; }
+        if (!agEditando) { agenda().push(a); animar = { id: `ag-${a.id}`, classe: 'entrando' }; }
+        salvarEstado();
+        $('dlg-agenda').close();
+        if (!ocorre(a, calDia)) { calDia = agRepete === 'nao' ? data : calDia; calMes = new Date(dataDe(calDia).getFullYear(), dataDe(calDia).getMonth(), 1); }
+        desenharCalendario();
+        setTimeout(verLembretes, 400);
+    });
+    $('btn-excluir-agenda').addEventListener('click', () => {
+        const b = $('btn-excluir-agenda');
+        if (!agExcluirArmado) { agExcluirArmado = true; b.textContent = 'Confirmar exclusão'; b.classList.add('armado'); return; }
+        guardarCopia();
+        estado.agenda = agenda().filter((x) => x !== agEditando);
+        salvarEstado();
+        $('dlg-agenda').close();
+        desenharCalendario();
+        avisar(`Excluído: ${agEditando.titulo}`, true);
+    });
+
+    // Filtros: o Geral sempre; os outros nascem com o primeiro item daquele jeito e somem com o último.
+    function desenharFiltros() {
+        const tipos = tiposExistentes();
+        if (calModo !== 'geral' && !tipos.includes(calModo)) calModo = 'geral';
+        const barra = $('cal-modos');
+        barra.innerHTML = '';
+        barra.hidden = !tipos.length;
+        ['geral', ...tipos].forEach((t) => {
+            const b = el('button', { type: 'button', role: 'tab', 'data-modo': t, 'aria-selected': String(t === calModo), text: t === 'geral' ? 'Geral' : nomeTipo(t) });
+            if (t !== 'geral') b.style.setProperty('--m', corDoTipo(t));
+            barra.appendChild(b);
+        });
+        const cal = $('calendario');
+        cal.classList.toggle('modo-geral', calModo === 'geral');
+        cal.style.setProperty('--m', calModo === 'geral' ? '#b094dc' : corDoTipo(calModo));
+        $('cal-cor').hidden = calModo === 'geral';
+        if (calModo !== 'geral') $('cal-cor-input').value = (estado.cores_agenda || {})[calModo] || corDoTipo(calModo);
+
+        const legenda = $('cal-legenda');
+        legenda.innerHTML = '';
+        const item = (classe, estilo, texto) => el('span', {}, [el('i', estilo ? { class: classe, style: estilo } : { class: classe }), el('span', { text: texto })]);
+        if (calModo === 'geral') {
+            legenda.appendChild(item('agenda', '', 'Um dia'));
+            legenda.appendChild(item('', '', 'Lista'));
+            tipos.filter((t) => t !== 'dia-1').forEach((t) => legenda.appendChild(item('', `background: ${corDoTipo(t)}`, nomeTipo(t))));
+        } else if (calModo === 'dia-1') legenda.appendChild(el('span', { text: 'O diário vale para todos os dias, então não marca o calendário' }));
+        else legenda.appendChild(item('', `background: ${corDoTipo(calModo)}`, `Dias com ${nomeTipo(calModo).toLowerCase()}`));
+    }
+
     function desenharCalendario() {
+        desenharFiltros();
         const ano = calMes.getFullYear(), mes = calMes.getMonth();
         const nomeMes = calMes.toLocaleDateString('pt-BR', { month: 'long' });
         $('cal-mes').textContent = `${nomeMes.charAt(0).toUpperCase()}${nomeMes.slice(1)} ${ano}`;
@@ -435,9 +699,10 @@
             if (iso === hoje) classes.push('hoje');
             if (iso === calDia) classes.push('escolhido');
             const pontos = el('span', { class: 'cal-pontos' });
-            doDia.slice(0, 4).forEach((i) => pontos.appendChild(el('i', { class: i.concluido ? 'feito' : '', style: estiloCor(i.topico_id) })));
-            if (doDia.length > 4) pontos.appendChild(el('b', { text: `+${doDia.length - 4}` }));
-            const qtd = doDia.length ? `, ${doDia.length} ${doDia.length === 1 ? 'coisa' : 'coisas'}` : '';
+            const marcas = marcasDoDia(iso, doDia);
+            marcas.slice(0, 4).forEach((m) => pontos.appendChild(el('i', m.estilo ? { class: m.classe, style: m.estilo } : { class: m.classe })));
+            if (marcas.length > 4) pontos.appendChild(el('b', { text: `+${marcas.length - 4}` }));
+            const qtd = marcas.length ? `, ${marcas.length} ${marcas.length === 1 ? 'coisa' : 'coisas'}` : '';
             const botao = el('button', { type: 'button', class: classes.join(' '), 'aria-label': `${textoDiaLongo(iso)}${qtd}`, 'aria-pressed': String(iso === calDia) }, [
                 el('span', { class: 'cal-numero', text: String(d.getDate()) }), pontos,
             ]);
@@ -450,27 +715,64 @@
             grade.appendChild(botao);
         }
 
-        const doMes = [...porDia.entries()].filter(([iso]) => iso.startsWith(`${ano}-${String(mes + 1).padStart(2, '0')}`));
-        const total = doMes.reduce((s, [, l]) => s + l.length, 0);
-        $('cal-resumo').textContent = total ? `${total} ${total === 1 ? 'coisa marcada' : 'coisas marcadas'} neste mês` : 'Nada marcado neste mês';
+        const prefixo = `${ano}-${String(mes + 1).padStart(2, '0')}`;
+        if (calModo === 'geral') {
+            let total = [...porDia.entries()].filter(([iso]) => iso.startsWith(prefixo)).reduce((t, [, l]) => t + l.length, 0);
+            total += agenda().filter((a) => a.repete === 'nao' && a.data.startsWith(prefixo)).length;
+            const repetem = agenda().filter((a) => a.repete !== 'nao').length;
+            const partes = [total ? `${total} com data neste mês` : 'Nada com data neste mês'];
+            if (repetem) partes.push(`${repetem} que se ${repetem === 1 ? 'repete' : 'repetem'}`);
+            $('cal-resumo').textContent = partes.join(' · ');
+        } else {
+            const n = agenda().filter((a) => tipoDe(a) === calModo).length;
+            $('cal-resumo').textContent = `${n} ${n === 1 ? 'coisa' : 'coisas'} · ${nomeTipo(calModo).toLowerCase()}`;
+        }
 
         $('cal-dia-titulo').textContent = calDia === hoje ? `Hoje, ${textoDiaLongo(calDia).replace(/^[^,]+, /, '')}` : textoDiaLongo(calDia);
-        const lista = $('cal-dia-lista'), doDia = porDia.get(calDia) || [];
+        const lista = $('cal-dia-lista'), doDia = porDia.get(calDia) || [], ag = agendaDoDia(calDia);
         lista.innerHTML = '';
-        if (doDia.length) doDia.forEach((item) => lista.appendChild(linhaItem(item, true)));
-        else lista.appendChild(el('li', { class: 'vazio', text: 'Nada marcado para este dia.' }));
+        if (calModo === 'geral') {
+            ag.filter((a) => a.repete === 'nao').forEach((a) => lista.appendChild(linhaAgenda(a, calDia)));
+            doDia.forEach((item) => lista.appendChild(linhaItem(item, true)));
+            ag.filter((a) => a.repete !== 'nao').forEach((a) => lista.appendChild(linhaAgenda(a, calDia)));
+            if (!ag.length && !doDia.length) lista.appendChild(el('li', { class: 'vazio', text: 'Nada marcado para este dia.' }));
+        } else {
+            const doTipo = ag.filter((a) => tipoDe(a) === calModo);
+            doTipo.forEach((a) => lista.appendChild(linhaAgenda(a, calDia)));
+            if (!doTipo.length) lista.appendChild(el('li', { class: 'vazio', text: 'Nada deste filtro neste dia.' }));
+        }
+        $('cal-novo').placeholder = calModo === 'geral' ? 'Pôr neste dia' : `Novo: ${nomeTipo(calModo).toLowerCase()}`;
         lista.querySelectorAll('.item-texto').forEach(ajustarAltura);
         animar = null;
-
-        const select = $('cal-categoria');
-        select.innerHTML = '';
-        estado.topicos.forEach((t) => select.appendChild(el('option', { value: String(t.id), text: t.nome })));
-        if (!estado.topicos.some((t) => t.id === calCategoria)) calCategoria = estado.topicos.length ? estado.topicos[0].id : null;
-        if (calCategoria !== null) select.value = String(calCategoria);
-        $('cal-adicionar').hidden = !estado.topicos.length;
-        $('cal-sem-categoria').hidden = !!estado.topicos.length;
-        $('cal-adicionar').setAttribute('style', calCategoria !== null ? estiloCor(calCategoria) : '');
     }
+
+    // Cada filtro marca só o seu tipo; o Geral marca tudo. O diário vale para todo dia e nunca vira marca.
+    function marcasDoDia(iso, doDia) {
+        const marca = (a) => (a.repete === 'nao'
+            ? { classe: `agenda${feitoEm(a, iso) ? ' feito' : ''}` }
+            : { classe: `tipo${feitoEm(a, iso) ? ' feito' : ''}`, estilo: `--m: ${corDoTipo(tipoDe(a))}` });
+        const repetidas = (filtro) => agenda().filter((a) => a.repete !== 'nao' && tipoDe(a) !== 'dia-1' && filtro(a) && ocorre(a, iso)).map(marca);
+        if (calModo !== 'geral') return repetidas((a) => tipoDe(a) === calModo);
+        return [
+            ...agenda().filter((a) => a.repete === 'nao' && a.data === iso).map(marca),
+            ...doDia.map((i) => ({ classe: i.concluido ? 'feito' : '', estilo: estiloCor(i.topico_id) })),
+            ...repetidas(() => true),
+        ];
+    }
+
+    $('cal-modos').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-modo]');
+        if (!b || b.dataset.modo === calModo) return;
+        calModo = b.dataset.modo;
+        desenharCalendario();
+        b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
+    $('cal-cor-input').addEventListener('input', (e) => {
+        if (calModo === 'geral') return;
+        estado.cores_agenda = Object.assign({}, estado.cores_agenda, { [calModo]: e.target.value });
+        desenharCalendario();
+    });
+    $('cal-cor-input').addEventListener('change', () => salvarEstado());
 
     function mudarMes(n) {
         calMes = new Date(calMes.getFullYear(), calMes.getMonth() + n, 1);
@@ -486,19 +788,12 @@
         calMes = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
         desenharCalendario();
     });
-    $('cal-categoria').addEventListener('change', (e) => {
-        calCategoria = Number(e.target.value);
-        $('cal-adicionar').setAttribute('style', estiloCor(calCategoria));
-    });
     $('cal-adicionar').addEventListener('submit', (e) => {
         e.preventDefault();
         const campo = $('cal-novo'), titulo = campo.value.trim();
-        if (titulo && calCategoria !== null) {
-            animar = null;
-            criarItem(calCategoria, titulo, calDia);
-        }
         campo.value = '';
-        campo.focus();
+        campo.blur();
+        abrirAgenda(null, titulo);
     });
 
     // No celular, deslizar o mês para o lado troca de mês.
@@ -878,9 +1173,11 @@
     function proximoLembrete() {
         const hoje = hojeISO(), amanha = somarDias(hoje, 1);
         const abertos = (dia, campo) => estado.itens.filter((i) => i.data === dia && !i.concluido && i[campo] !== dia);
-        const deHoje = abertos(hoje, 'ciente_dia');
+        // Da agenda, só avisa o que tem "Me avisar"; o que se repete avisa só no próprio dia, nunca na véspera.
+        const daAgenda = (dia, campo) => agenda().filter((a) => a.lembrar && ocorre(a, dia) && !feitoEm(a, dia) && a[campo] !== dia && (campo === 'ciente_dia' || a.repete === 'nao'));
+        const deHoje = [...daAgenda(hoje, 'ciente_dia'), ...abertos(hoje, 'ciente_dia')];
         if (deHoje.length) return { itens: deHoje, dia: hoje, campo: 'ciente_dia', titulo: deHoje.length === 1 ? `${deHoje[0].titulo} é hoje` : `Há ${deHoje.length} coisas para hoje` };
-        const deAmanha = abertos(amanha, 'ciente');
+        const deAmanha = [...daAgenda(amanha, 'ciente'), ...abertos(amanha, 'ciente')];
         if (deAmanha.length) return { itens: deAmanha, dia: amanha, campo: 'ciente', titulo: deAmanha.length === 1 ? `${deAmanha[0].titulo} amanhã` : `Há ${deAmanha.length} coisas para amanhã` };
         return null;
     }

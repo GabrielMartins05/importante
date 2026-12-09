@@ -39,7 +39,14 @@
 
         <main id="grid-topicos" class="categorias"></main>
 
-        <section id="calendario" class="calendario" aria-label="Calendário" hidden>
+        <section id="calendario" class="calendario modo-geral" aria-label="Calendário" hidden>
+            <div class="cal-filtros">
+                <div id="cal-modos" class="cal-modos" role="tablist" aria-label="Filtro do calendário" hidden></div>
+                <label id="cal-cor" class="cal-cor" title="Mudar a cor deste filtro" hidden>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.2 0 1.8-.8 1.8-1.7 0-1.3-1.1-1.6-1.1-2.7 0-.9.7-1.6 1.6-1.6h2a4.2 4.2 0 0 0 4.2-4.2C20.5 6.6 16.7 3.5 12 3.5z"/><circle cx="7.8" cy="11" r="1"/><circle cx="10.5" cy="7.3" r="1"/><circle cx="15" cy="7.5" r="1"/></svg>
+                    <input type="color" id="cal-cor-input" aria-label="Cor deste filtro">
+                </label>
+            </div>
             <div class="cal-mes-bloco">
                 <div class="cal-topo">
                     <button type="button" id="cal-anterior" class="btn-icone" aria-label="Mês anterior"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button>
@@ -52,6 +59,7 @@
                 <div class="cal-grade">
                     <div class="cal-semana" aria-hidden="true"><span>D</span><span>S</span><span>T</span><span>Q</span><span>Q</span><span>S</span><span>S</span></div>
                     <div id="cal-dias" class="cal-dias"></div>
+                    <p id="cal-legenda" class="cal-legenda"></p>
                     <button type="button" id="cal-hoje" class="btn-texto">Ir para hoje</button>
                 </div>
             </div>
@@ -60,11 +68,9 @@
                 <div class="caixa cal-caixa">
                     <ul id="cal-dia-lista" class="lista"></ul>
                     <form id="cal-adicionar" class="adicionar">
-                        <button type="submit" aria-label="Adicionar neste dia"><span>+</span></button>
-                        <input type="text" id="cal-novo" placeholder="Adicionar neste dia" aria-label="Adicionar neste dia" autocomplete="off">
-                        <select id="cal-categoria" aria-label="Categoria do novo item"></select>
+                        <button type="submit" aria-label="Pôr na agenda"><span>+</span></button>
+                        <input type="text" id="cal-novo" placeholder="Pôr na agenda" aria-label="O que pôr na agenda" autocomplete="off" enterkeyhint="next">
                     </form>
-                    <p id="cal-sem-categoria" class="vazio" hidden>Crie uma categoria para adicionar coisas aqui.</p>
                 </div>
             </div>
         </section>
@@ -116,6 +122,53 @@
         <span>Arraste para mudar a ordem</span>
         <button type="button" id="btn-fim-organizar" class="btn btn-primario">Concluir</button>
     </div>
+
+    <dialog id="dlg-agenda" class="janela" aria-labelledby="dlg-agenda-titulo">
+        <form id="form-agenda" novalidate>
+            <div class="janela-topo">
+                <button type="button" id="btn-cancelar-agenda" class="btn-texto">Cancelar</button>
+                <h2 id="dlg-agenda-titulo" tabindex="-1">Na agenda</h2>
+                <button type="submit" class="btn-texto forte">Salvar</button>
+            </div>
+            <div class="janela-corpo">
+                <div class="grupo">
+                    <label for="ag-titulo"><span>O que é</span>
+                        <input type="text" id="ag-titulo" maxlength="80" autocomplete="off" placeholder="Ex.: Tomar remédio">
+                    </label>
+                </div>
+                <div class="grupo grupo-quando">
+                    <span id="rotulo-repete">Repetir</span>
+                    <div id="ag-repete" class="segmento" role="radiogroup" aria-labelledby="rotulo-repete">
+                        <button type="button" role="radio" data-repete="nao">Não</button>
+                        <button type="button" role="radio" data-repete="dia">Dias</button>
+                        <button type="button" role="radio" data-repete="semana">Semanas</button>
+                        <button type="button" role="radio" data-repete="mes">Meses</button>
+                        <button type="button" role="radio" data-repete="ano">Anos</button>
+                    </div>
+                    <div id="ag-cada" class="ag-cada">
+                        <span>A cada</span>
+                        <button type="button" id="ag-menos" class="passo" aria-label="Menos">−</button>
+                        <input type="number" id="ag-cada-n" min="1" max="999" step="1" inputmode="numeric" aria-label="A cada quantos" value="1">
+                        <button type="button" id="ag-mais" class="passo" aria-label="Mais">+</button>
+                        <span id="ag-cada-unidade">dia</span>
+                    </div>
+                    <div id="ag-dias" class="dias-semana" role="group" aria-label="Dias da semana"></div>
+                    <label for="ag-data" id="ag-data-rotulo"><span id="ag-data-nome">Dia</span>
+                        <input type="date" id="ag-data">
+                    </label>
+                    <p id="ag-explica" class="ag-explica"></p>
+                </div>
+                <div class="grupo">
+                    <button type="button" id="ag-lembrar" class="chave chave-grupo" role="switch" aria-checked="false">
+                        <span class="chave-textos"><span>Me avisar</span><small id="ag-lembrar-explica"></small></span>
+                        <span class="chave-trilho" aria-hidden="true"></span>
+                    </button>
+                </div>
+                <p id="erro-agenda" class="erro" role="alert" hidden></p>
+                <button type="button" id="btn-excluir-agenda" class="btn btn-perigo" hidden>Excluir da agenda</button>
+            </div>
+        </form>
+    </dialog>
 
     <dialog id="dlg-lembrete" class="janela lembrete" aria-labelledby="dlg-lembrete-titulo">
         <div class="lembrete-icone" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="3.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></div>
