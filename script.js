@@ -1265,6 +1265,18 @@
     if (NATIVO) {
         iniciarAvisos();
         document.addEventListener('visibilitychange', () => { if (!document.hidden) reagendarAvisos(); });
+        // Botão para testar: manda uma notificação daqui a 5 segundos (dá para fechar o app antes).
+        const testar = el('button', { type: 'button', class: 'btn-texto', text: 'Testar notificação' });
+        $('btn-exportar').parentNode.appendChild(testar);
+        testar.addEventListener('click', async () => {
+            const N = PLUGINS.LocalNotifications;
+            try {
+                const p = await N.checkPermissions();
+                if (p.display !== 'granted' && (await N.requestPermissions()).display !== 'granted') { avisar('As notificações estão desligadas nas configurações do celular.'); return; }
+                await N.schedule({ notifications: [{ id: 1, title: 'Notificação funcionando', body: 'Os avisos chegam às 9h, mesmo com o app fechado.', schedule: { at: new Date(Date.now() + 5000), allowWhileIdle: true }, channelId: 'avisos', smallIcon: 'ic_stat_aviso', iconColor: '#8b5cf6' }] });
+                avisar('Chega em 5 segundos. Pode fechar o app para ver.');
+            } catch (e) { avisar('Não consegui agendar a notificação.'); }
+        });
         // Botão voltar do Android: fecha a janela aberta (menos o aviso, que só fecha no "Estou ciente"); senão, sai.
         if (PLUGINS.App) PLUGINS.App.addListener('backButton', () => {
             const aberta = document.querySelector('dialog[open]');
