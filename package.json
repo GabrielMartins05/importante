@@ -1,0 +1,21 @@
+{
+  "name": "apenas-comece",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Painel de tarefas Apenas comece, como site e app de celular.",
+  "scripts": {
+    "build": "node build-app.js",
+    "cap:sync": "node build-app.js && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/filesystem": "^8.1.6",
+    "@capacitor/local-notifications": "^8.3.1",
+    "@capacitor/share": "^8.0.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.3"
+  }
+}

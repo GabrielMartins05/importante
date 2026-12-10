@@ -39,6 +39,9 @@ button { cursor: pointer; }
     max-width: 1240px;
     margin: 0 auto;
     padding-block: 16px 44px;
+    /* no app de celular, a barra de status fica por cima: desce o conteúdo */
+    padding-top: calc(16px + var(--safe-area-inset-top, 0px));
+    padding-bottom: calc(44px + var(--safe-area-inset-bottom, 0px));
     padding-left: max(16px, env(safe-area-inset-left, 0px));
     padding-right: max(16px, env(safe-area-inset-right, 0px));
     display: grid;

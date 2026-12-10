@@ -3,6 +3,10 @@
 
     const STORAGE_KEY = 'painel_dados';
     const STORAGE_KEY_CONCLUIDOS = 'painel_mostrar_concluidos';
+    // No app de celular (Capacitor) os avisos chegam como notificação; no site, só ao abrir o painel.
+    const NATIVO = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+    const PLUGINS = NATIVO ? window.Capacitor.Plugins : {};
+    const HORA_AVISO = 9;
 
     const ICONE = {
         check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>',
@@ -77,6 +81,7 @@
     function salvarEstado() {
         try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(estado));
+            if (NATIVO) reagendarAvisos();
         } catch (e) {
             if (!avisouFalha) {
                 avisouFalha = true;
@@ -574,8 +579,8 @@
         $('ag-explica').hidden = !explica;
         $('ag-lembrar').setAttribute('aria-checked', String(agLembrar));
         $('ag-lembrar-explica').textContent = !agLembrar ? 'Só fica marcado no calendário, sem aviso.'
-            : !repete ? 'Avisa na véspera e no dia, quando você abrir o painel.'
-                : 'Avisa em cada dia em que acontecer, quando você abrir o painel.';
+            : !repete ? `Avisa na véspera e no dia${NATIVO ? `, às ${HORA_AVISO}h` : ', quando você abrir o painel'}.`
+                : `Avisa em cada dia em que acontecer${NATIVO ? `, às ${HORA_AVISO}h` : ', quando você abrir o painel'}.`;
     }
 
     function abrirAgenda(a, tituloNovo) {
@@ -891,6 +896,14 @@
     });
 
     $('btn-exportar').addEventListener('click', () => {
+        if (NATIVO && PLUGINS.Filesystem && PLUGINS.Share) {
+            // No app não existe "baixar": salva o arquivo e abre o menu de compartilhar do celular.
+            const nome = `apenas-comece-${hojeISO()}.json`;
+            PLUGINS.Filesystem.writeFile({ path: nome, data: JSON.stringify({ app: 'apenas-comece', estado }), directory: 'CACHE', encoding: 'utf8' })
+                .then((r) => PLUGINS.Share.share({ title: 'Backup do Apenas comece', url: r.uri, dialogTitle: 'Guardar o backup' }))
+                .catch((err) => { if (!/cancel/i.test(String(err && err.message))) avisar('Não consegui exportar o backup.'); });
+            return;
+        }
         const blob = new Blob([JSON.stringify({ app: 'apenas-comece', estado })], { type: 'application/json' });
         const a = el('a', { href: URL.createObjectURL(blob), download: `apenas-comece-${hojeISO()}.json` });
         a.click();
@@ -1199,6 +1212,67 @@
     $('btn-ciente').addEventListener('click', ciente);
     $('dlg-lembrete').addEventListener('cancel', (e) => e.preventDefault()); // Só fecha pelo "Estou ciente".
     document.addEventListener('visibilitychange', () => { if (!document.hidden) verLembretes(); });
+
+    // ---------- App de celular: notificações agendadas no próprio aparelho ----------
+    // Recalcula os avisos dos próximos 60 dias sempre que algo é salvo. Às 9h de cada dia sai uma
+    // notificação com o que é hoje e o que é amanhã, seguindo as mesmas regras do aviso de dentro do app
+    // (o "Estou ciente" e o concluído tiram o item da notificação). Funciona com o app fechado.
+    var timerAvisos = null;
+    function avisosDoDia(dia) {
+        const amanha = somarDias(dia, 1);
+        const itens = (d, campo) => estado.itens.filter((i) => i.data === d && !i.concluido && i[campo] !== d);
+        const daAgenda = (d, campo) => agenda().filter((a) => a.lembrar && ocorre(a, d) && !feitoEm(a, d) && a[campo] !== d && (campo === 'ciente_dia' || a.repete === 'nao'));
+        return { hoje: [...daAgenda(dia, 'ciente_dia'), ...itens(dia, 'ciente_dia')], amanha: [...daAgenda(amanha, 'ciente'), ...itens(amanha, 'ciente')] };
+    }
+    function reagendarAvisos() {
+        clearTimeout(timerAvisos);
+        timerAvisos = setTimeout(agendarAvisos, 600);
+    }
+    async function agendarAvisos() {
+        const N = PLUGINS.LocalNotifications;
+        if (!N) return;
+        try {
+            const pendentes = await N.getPending();
+            if (pendentes.notifications.length) await N.cancel({ notifications: pendentes.notifications.map((n) => ({ id: n.id })) });
+            const agora = new Date(), lista = [];
+            for (let k = 0; k < 60; k++) {
+                const dia = somarDias(hojeISO(), k), quando = dataDe(dia);
+                quando.setHours(HORA_AVISO, 0, 0, 0);
+                if (quando <= agora) continue;
+                const { hoje, amanha } = avisosDoDia(dia);
+                if (!hoje.length && !amanha.length) continue;
+                const nomes = (l) => l.map((x) => x.titulo).join(', ');
+                const titulo = hoje.length
+                    ? (hoje.length === 1 ? `${hoje[0].titulo} é hoje` : `Há ${hoje.length} coisas para hoje`)
+                    : (amanha.length === 1 ? `${amanha[0].titulo} amanhã` : `Há ${amanha.length} coisas para amanhã`);
+                const corpo = [hoje.length > 1 ? `Hoje: ${nomes(hoje)}` : '', amanha.length && hoje.length ? `Amanhã: ${nomes(amanha)}` : '', !hoje.length && amanha.length > 1 ? nomes(amanha) : '']
+                    .filter(Boolean).join('\n') || textoDiaLongo(hoje.length ? dia : somarDias(dia, 1));
+                lista.push({ id: Number(dia.replace(/-/g, '')), title: titulo, body: corpo, largeBody: corpo, schedule: { at: quando, allowWhileIdle: true }, channelId: 'avisos', smallIcon: 'ic_stat_aviso', iconColor: '#8b5cf6' });
+            }
+            if (lista.length) await N.schedule({ notifications: lista });
+        } catch (e) { /* sem permissão ou sem o plugin: fica só o aviso de dentro do app */ }
+    }
+    async function iniciarAvisos() {
+        const N = PLUGINS.LocalNotifications;
+        if (!N) return;
+        try {
+            await N.createChannel({ id: 'avisos', name: 'Avisos', description: 'O que é hoje e amanhã', importance: 4, visibility: 1 });
+            let p = await N.checkPermissions();
+            if (p.display !== 'granted') p = await N.requestPermissions();
+        } catch (e) { /* segue sem notificação */ }
+        agendarAvisos();
+    }
+    if (NATIVO) {
+        iniciarAvisos();
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) reagendarAvisos(); });
+        // Botão voltar do Android: fecha a janela aberta (menos o aviso, que só fecha no "Estou ciente"); senão, sai.
+        if (PLUGINS.App) PLUGINS.App.addListener('backButton', () => {
+            const aberta = document.querySelector('dialog[open]');
+            if (aberta) { if (aberta.id !== 'dlg-lembrete') aberta.close(); return; }
+            if (!$('aba-listas').matches('[aria-selected="true"]')) { $('aba-listas').click(); return; }
+            PLUGINS.App.exitApp();
+        });
+    }
 
     renderizar();
     iniciarFundo();
